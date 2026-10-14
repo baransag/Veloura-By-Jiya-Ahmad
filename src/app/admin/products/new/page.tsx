@@ -15,6 +15,7 @@ import {
   Plus,
 } from "lucide-react";
 import Link from "next/link";
+import { compressImageClient } from "@/lib/image-compress";
 
 export default function NewProductPage() {
   const router = useRouter();
@@ -43,6 +44,9 @@ export default function NewProductPage() {
   // Photos
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [showUrlInput, setShowUrlInput] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -68,23 +72,60 @@ export default function NewProductPage() {
 
     try {
       for (let i = 0; i < files.length; i++) {
+        setUploadStatus(`Optimizing photo ${i + 1} of ${files.length}...`);
+        
+        // Client-side compress down to retina dimensions & ~100KB WebP
+        const compressed = await compressImageClient(files[i], {
+          maxWidth: 1280,
+          maxHeight: 1280,
+          quality: 0.82,
+        });
+
+        setUploadStatus(`Uploading photo ${i + 1} of ${files.length}...`);
         const formData = new FormData();
-        formData.append("file", files[i]);
+        formData.append("file", compressed);
 
         const res = await fetch("/api/admin/upload", {
           method: "POST",
           body: formData,
         });
 
-        const data = await res.json();
+        const resText = await res.text();
+        let data: any = {};
+        try {
+          data = JSON.parse(resText);
+        } catch {
+          if (res.status === 413 || resText.includes("Request Entity Too Large")) {
+            throw new Error(`Photo "${files[i].name}" exceeds the server upload limit.`);
+          }
+          throw new Error(`Upload failed (${res.status}): ${resText.slice(0, 100)}`);
+        }
+
         if (!res.ok) throw new Error(data.error || "Upload failed");
-        setImages((prev) => [...prev, data.url]);
+        if (data.url) {
+          setImages((prev) => [...prev, data.url]);
+        }
       }
     } catch (err: any) {
       setError(err.message || "Failed to upload image");
     } finally {
       setUploading(false);
+      setUploadStatus("");
+      // Reset input value so same file can be re-selected if needed
+      e.target.value = "";
     }
+  };
+
+  const handleAddImageUrl = () => {
+    const url = imageUrlInput.trim();
+    if (!url) return;
+    if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("data:image/")) {
+      setError("Please enter a valid image URL starting with http:// or https://");
+      return;
+    }
+    setImages((prev) => [...prev, url]);
+    setImageUrlInput("");
+    setShowUrlInput(false);
   };
 
   const handleQuickAddCategory = async () => {
@@ -134,7 +175,17 @@ export default function NewProductPage() {
         }),
       });
 
-      const data = await res.json();
+      const resText = await res.text();
+      let data: any = {};
+      try {
+        data = JSON.parse(resText);
+      } catch {
+        if (res.status === 413 || resText.includes("Request Entity Too Large")) {
+          throw new Error("Photos total size is too large for Vercel 4.5MB limit. Please remove some photos or use smaller photos.");
+        }
+        throw new Error(`Server returned error (${res.status}): ${resText.slice(0, 100)}`);
+      }
+
       if (!res.ok) {
         throw new Error(data.error || "Failed to publish product");
       }
@@ -232,10 +283,42 @@ export default function NewProductPage() {
           <div className="flex items-center justify-between">
             <label className="text-xs uppercase tracking-wider text-white font-semibold flex items-center gap-2">
               <span>2. Product Photography</span>
-              <span className="text-[10px] text-zinc-500 font-normal">(PNG, JPG, WebP)</span>
+              <span className="text-[10px] text-zinc-500 font-normal">(PNG, JPG, WebP — auto-optimized)</span>
             </label>
-            {uploading && <span className="text-[11px] text-[#C2185B] animate-pulse">Uploading photo...</span>}
+            <div className="flex items-center gap-3">
+              {uploading && (
+                <span className="text-[11px] text-[#E14D75] font-medium animate-pulse">
+                  {uploadStatus || "Uploading photo..."}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowUrlInput(!showUrlInput)}
+                className="text-[11px] text-[#C2185B] hover:text-[#E14D75] underline transition-colors"
+              >
+                {showUrlInput ? "Hide URL input" : "+ Add via URL"}
+              </button>
+            </div>
           </div>
+
+          {showUrlInput && (
+            <div className="flex gap-2 p-3 rounded-xl bg-black/40 border border-white/10">
+              <input
+                type="url"
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+                placeholder="https://example.com/product-image.jpg"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-black/60 border border-white/10 text-white text-xs focus:outline-none focus:border-[#C2185B]"
+              />
+              <button
+                type="button"
+                onClick={handleAddImageUrl}
+                className="px-3 py-1.5 rounded-lg bg-[#C2185B] text-white text-xs font-semibold hover:bg-[#AD1457] transition-colors"
+              >
+                Add URL
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-3">
             {images.map((img, idx) => (
@@ -256,10 +339,10 @@ export default function NewProductPage() {
               </div>
             ))}
 
-            <label className="w-24 h-32 rounded-xl border-2 border-dashed border-white/20 hover:border-[#C2185B] flex flex-col items-center justify-center cursor-pointer transition-colors p-2 text-center bg-black/20">
-              <Upload className="w-5 h-5 text-zinc-400 mb-1" />
-              <span className="text-[10px] text-zinc-400">
-                {uploading ? "Uploading..." : "Add Photo"}
+            <label className="w-24 h-32 rounded-xl border-2 border-dashed border-white/20 hover:border-[#C2185B] flex flex-col items-center justify-center cursor-pointer transition-colors p-2 text-center bg-black/20 group">
+              <Upload className="w-5 h-5 text-zinc-400 group-hover:text-[#C2185B] mb-1 transition-colors" />
+              <span className="text-[10px] text-zinc-400 group-hover:text-white transition-colors">
+                {uploading ? (uploadStatus ? "Optimizing..." : "Uploading...") : "Add Photo"}
               </span>
               <input
                 type="file"

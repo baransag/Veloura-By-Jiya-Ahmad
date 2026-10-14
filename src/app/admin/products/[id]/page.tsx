@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { Upload, X, ArrowLeft, Check, AlertCircle, Sparkles, Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
+import { compressImageClient } from "@/lib/image-compress";
 
 export default function EditProductPage() {
   const router = useRouter();
@@ -24,6 +25,7 @@ export default function EditProductPage() {
   const [newImageUrl, setNewImageUrl] = useState("");
 
   const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -73,22 +75,46 @@ export default function EditProductPage() {
 
     try {
       for (let i = 0; i < files.length; i++) {
+        setUploadStatus(`Optimizing photo ${i + 1} of ${files.length}...`);
+        
+        // Client-side compress down to retina dimensions & ~100KB WebP
+        const compressed = await compressImageClient(files[i], {
+          maxWidth: 1280,
+          maxHeight: 1280,
+          quality: 0.82,
+        });
+
+        setUploadStatus(`Uploading photo ${i + 1} of ${files.length}...`);
         const formData = new FormData();
-        formData.append("file", files[i]);
+        formData.append("file", compressed);
 
         const res = await fetch("/api/admin/upload", {
           method: "POST",
           body: formData,
         });
 
-        const data = await res.json();
+        const resText = await res.text();
+        let data: any = {};
+        try {
+          data = JSON.parse(resText);
+        } catch {
+          if (res.status === 413 || resText.includes("Request Entity Too Large")) {
+            throw new Error(`Photo "${files[i].name}" exceeds the server upload limit.`);
+          }
+          throw new Error(`Upload failed (${res.status}): ${resText.slice(0, 100)}`);
+        }
+
         if (!res.ok) throw new Error(data.error || "Upload failed");
-        setImages((prev) => [...prev, data.url]);
+        if (data.url) {
+          setImages((prev) => [...prev, data.url]);
+        }
       }
     } catch (err: any) {
       setError(err.message || "Failed to upload image");
     } finally {
       setUploading(false);
+      setUploadStatus("");
+      e.target.value = "";
     }
   };
 
@@ -115,7 +141,17 @@ export default function EditProductPage() {
         }),
       });
 
-      const data = await res.json();
+      const resText = await res.text();
+      let data: any = {};
+      try {
+        data = JSON.parse(resText);
+      } catch {
+        if (res.status === 413 || resText.includes("Request Entity Too Large")) {
+          throw new Error("Photos total size is too large for Vercel 4.5MB limit. Please remove some photos or use smaller photos.");
+        }
+        throw new Error(`Server returned error (${res.status}): ${resText.slice(0, 100)}`);
+      }
+
       if (!res.ok) throw new Error(data.error || "Failed to update product");
 
       setSuccessMsg("Product updated successfully! Visible across storefront.");
