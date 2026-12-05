@@ -15,15 +15,19 @@ export default function AdminProductsListPage() {
   const [newPrice, setNewPrice] = useState("");
   const [newSalePrice, setNewSalePrice] = useState("");
   const [priceSaving, setPriceSaving] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   const fetchProducts = async () => {
     try {
       setLoading(true);
+      setActionError("");
       const res = await fetch("/api/admin/products");
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load products");
       setProducts(data.products || []);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setActionError(err.message || "Failed to load products");
     } finally {
       setLoading(false);
     }
@@ -35,24 +39,32 @@ export default function AdminProductsListPage() {
 
   const handleTogglePublish = async (product: any) => {
     try {
-      await fetch(`/api/admin/products/${product.id}`, {
+      setActionError("");
+      const res = await fetch(`/api/admin/products/${product.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isPublished: !product.isPublished }),
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update visibility");
       fetchProducts();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setActionError(err.message || "Failed to update visibility");
     }
   };
 
   const handleDelete = async (id: string) => {
     if (!confirm("Are you sure you want to permanently delete this product?")) return;
     try {
-      await fetch(`/api/admin/products/${id}`, { method: "DELETE" });
+      setActionError("");
+      const res = await fetch(`/api/admin/products/${id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to delete product");
       fetchProducts();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setActionError(err.message || "Failed to delete product");
     }
   };
 
@@ -67,7 +79,8 @@ export default function AdminProductsListPage() {
     if (!editingPriceProd) return;
     try {
       setPriceSaving(true);
-      await fetch(`/api/admin/products/${editingPriceProd.id}`, {
+      setActionError("");
+      const res = await fetch(`/api/admin/products/${editingPriceProd.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -75,10 +88,13 @@ export default function AdminProductsListPage() {
           salePrice: newSalePrice ? parseFloat(newSalePrice) : null,
         }),
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update price");
       setEditingPriceProd(null);
       fetchProducts();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setActionError(err.message || "Failed to update price");
     } finally {
       setPriceSaving(false);
     }
@@ -124,6 +140,12 @@ export default function AdminProductsListPage() {
           Add New Product
         </Link>
       </div>
+
+      {actionError && (
+        <div className="p-4 rounded-xl bg-rose-900/40 border border-rose-500/40 text-rose-300 text-xs">
+          {actionError}
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-4 justify-between bg-[#1A1615] border border-white/10 p-4 rounded-2xl">

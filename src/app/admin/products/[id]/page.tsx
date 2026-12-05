@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { Upload, X, ArrowLeft, Check, AlertCircle, Sparkles, Image as ImageIcon } from "lucide-react";
+import { Upload, X, ArrowLeft, Check, AlertCircle, Sparkles, Gem, Flower2, Flame } from "lucide-react";
 import Link from "next/link";
 import { compressImageClient } from "@/lib/image-compress";
 
@@ -13,9 +13,15 @@ export default function EditProductPage() {
 
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
+  const [universe, setUniverse] = useState<"JEWELRY" | "BEAUTY_SKIN_HAIR">("BEAUTY_SKIN_HAIR");
+  const [categories, setCategories] = useState<any[]>([]);
+  const [categoryName, setCategoryName] = useState("");
   const [price, setPrice] = useState("");
   const [salePrice, setSalePrice] = useState("");
-  const [categoryName, setCategoryName] = useState("");
+  const [isDeal, setIsDeal] = useState(false);
+  const [dealBadge, setDealBadge] = useState("SPECIAL DEAL");
+  const [isFeatured, setIsFeatured] = useState(false);
+  const [isPublished, setIsPublished] = useState(true);
   const [stock, setStock] = useState("");
   const [sku, setSku] = useState("");
   const [brand, setBrand] = useState("VELOURA");
@@ -33,14 +39,25 @@ export default function EditProductPage() {
   useEffect(() => {
     if (!productId) return;
     fetch(`/api/admin/products/${productId}`)
-      .then((res) => res.json())
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Product not found");
+        }
+        return data;
+      })
       .then((data) => {
         if (data.product) {
           const p = data.product;
           setName(p.name || "");
+          setUniverse(p.universe === "JEWELRY" ? "JEWELRY" : "BEAUTY_SKIN_HAIR");
+          setCategoryName(p.category?.name || "");
           setPrice(p.price?.toString() || "");
           setSalePrice(p.salePrice?.toString() || "");
-          setCategoryName(p.category?.name || "Luxe Makeup & Lips");
+          setIsDeal(Boolean(p.isDeal || (p.salePrice && p.salePrice < p.price)));
+          setDealBadge(p.dealBadge || "SPECIAL DEAL");
+          setIsFeatured(Boolean(p.isFeatured));
+          setIsPublished(p.isPublished !== false);
           setStock(p.stock?.toString() || "10");
           setSku(p.sku || "");
           setBrand(p.brand || "VELOURA");
@@ -51,9 +68,32 @@ export default function EditProductPage() {
           setError("Product not found");
         }
       })
-      .catch((err) => setError("Failed to load product"))
+      .catch((err) => setError(err.message || "Failed to load product"))
       .finally(() => setLoading(false));
   }, [productId]);
+
+  useEffect(() => {
+    const loadCategories = async () => {
+      try {
+        let res = await fetch(`/api/admin/categories?universe=${universe}`);
+        if (!res.ok) {
+          res = await fetch(`/api/store/categories?universe=${universe}`);
+        }
+        const data = await res.json();
+        if (data.categories && data.categories.length > 0) {
+          setCategories(data.categories);
+          setCategoryName((prev) =>
+            prev && data.categories.some((c: any) => c.name === prev)
+              ? prev
+              : prev || data.categories[0].name
+          );
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    loadCategories();
+  }, [universe]);
 
   const handleAddImageUrl = (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,8 +116,7 @@ export default function EditProductPage() {
     try {
       for (let i = 0; i < files.length; i++) {
         setUploadStatus(`Optimizing photo ${i + 1} of ${files.length}...`);
-        
-        // Client-side compress down to retina dimensions & ~100KB WebP
+
         const compressed = await compressImageClient(files[i], {
           maxWidth: 1280,
           maxHeight: 1280,
@@ -130,8 +169,14 @@ export default function EditProductPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
+          universe,
+          categoryName,
           price,
           salePrice: salePrice ? salePrice : null,
+          isDeal,
+          dealBadge: isDeal ? dealBadge : undefined,
+          isFeatured,
+          isPublished,
           stock,
           sku,
           brand,
@@ -157,7 +202,7 @@ export default function EditProductPage() {
       setSuccessMsg("Product updated successfully! Visible across storefront.");
       setTimeout(() => {
         router.push("/admin/products");
-      }, 1200);
+      }, 1000);
     } catch (err: any) {
       setError(err.message || "Error saving product changes");
     } finally {
@@ -208,11 +253,58 @@ export default function EditProductPage() {
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
+        {/* Wing / Universe Selector */}
+        <div className="bg-[#1A1615] p-6 rounded-xl border border-white/10 space-y-3">
+          <label className="text-xs uppercase tracking-wider text-zinc-400 font-bold block">
+            Wing / Universe *
+          </label>
+          <div className="grid grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => setUniverse("BEAUTY_SKIN_HAIR")}
+              className={`p-4 rounded-xl border text-left transition-all flex items-center gap-3 ${
+                universe === "BEAUTY_SKIN_HAIR"
+                  ? "bg-[#E14D75]/20 border-[#E14D75] text-white shadow-sm"
+                  : "bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10"
+              }`}
+            >
+              <Flower2 className="w-6 h-6 text-[#E14D75]" />
+              <div>
+                <div className="text-xs font-bold text-white">Silk Skincare & Hair Wing</div>
+                <div className="text-[10px] text-zinc-400">Facewashes, Serums, Argan Oils</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUniverse("JEWELRY")}
+              className={`p-4 rounded-xl border text-left transition-all flex items-center gap-3 ${
+                universe === "JEWELRY"
+                  ? "bg-[#C2185B]/20 border-[#C2185B] text-white shadow-sm"
+                  : "bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10"
+              }`}
+            >
+              <Gem className="w-6 h-6 text-[#C2185B]" />
+              <div>
+                <div className="text-xs font-bold text-white">Fine Jewellery Wing</div>
+                <div className="text-[10px] text-zinc-400">Chokers, Kundan Sets, Rings</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
         {/* Images section */}
         <div className="bg-[#1A1615] p-6 rounded-xl border border-white/10 space-y-4">
-          <label className="text-xs uppercase tracking-wider text-[#C2185B] font-semibold block">
-            Product Photography (Instant URLs or Disk Upload)
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="text-xs uppercase tracking-wider text-[#C2185B] font-semibold block">
+              Product Photography (Instant URLs or Upload)
+            </label>
+            {uploading && (
+              <span className="text-[11px] text-[#E14D75] font-medium animate-pulse">
+                {uploadStatus || "Uploading..."}
+              </span>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {images.map((img, idx) => (
@@ -245,13 +337,12 @@ export default function EditProductPage() {
             </label>
           </div>
 
-          {/* Direct URL Add */}
           <div className="flex gap-2 pt-2">
             <input
               type="url"
               value={newImageUrl}
               onChange={(e) => setNewImageUrl(e.target.value)}
-              placeholder="Or paste direct image URL (/uploads/products/item-01.jpeg)"
+              placeholder="Or paste direct image URL (https://...)"
               className="flex-1 px-3.5 py-2 rounded-lg bg-black/40 border border-white/10 text-white text-xs focus:outline-none focus:border-[#C2185B]"
             />
             <button
@@ -264,7 +355,7 @@ export default function EditProductPage() {
           </div>
         </div>
 
-        {/* Pricing & Name */}
+        {/* Pricing, Category & Details */}
         <div className="bg-[#1A1615] p-6 rounded-xl border border-white/10 space-y-4">
           <div className="space-y-1">
             <label className="text-xs uppercase tracking-wider text-zinc-400">Product Title *</label>
@@ -275,6 +366,26 @@ export default function EditProductPage() {
               onChange={(e) => setName(e.target.value)}
               className="w-full px-4 py-3 rounded-lg bg-black/40 border border-white/10 text-white text-sm focus:outline-none focus:border-[#C2185B]"
             />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs uppercase tracking-wider text-zinc-400">Category *</label>
+            <select
+              value={categoryName}
+              onChange={(e) => setCategoryName(e.target.value)}
+              className="w-full px-4 py-3 rounded-lg bg-black/40 border border-white/10 text-white text-sm focus:outline-none focus:border-[#C2185B]"
+            >
+              {categoryName && !categories.some((c) => c.name === categoryName) && (
+                <option value={categoryName} className="bg-[#1A1615]">
+                  {categoryName}
+                </option>
+              )}
+              {categories.map((c) => (
+                <option key={c.id} value={c.name} className="bg-[#1A1615]">
+                  {c.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -306,6 +417,58 @@ export default function EditProductPage() {
                 value={stock}
                 onChange={(e) => setStock(e.target.value)}
                 className="w-full px-4 py-3 rounded-lg bg-black/40 border border-white/10 text-white text-sm focus:outline-none focus:border-[#C2185B]"
+              />
+            </div>
+          </div>
+
+          {/* Visibility & Deal Controls */}
+          <div className="p-4 rounded-xl bg-black/30 border border-white/10 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <label className="text-zinc-300 font-semibold flex items-center gap-1.5">
+                <Flame className="w-4 h-4 text-[#FF4D8D]" />
+                <span>Special Deal / Flash Drop Offer</span>
+              </label>
+              <input
+                type="checkbox"
+                checked={isDeal}
+                onChange={(e) => setIsDeal(e.target.checked)}
+                className="w-4 h-4 accent-[#C2185B] cursor-pointer"
+              />
+            </div>
+
+            {isDeal && (
+              <div className="space-y-1">
+                <label className="text-zinc-400 uppercase tracking-wider text-[10px]">Deal Badge Label</label>
+                <input
+                  type="text"
+                  value={dealBadge}
+                  onChange={(e) => setDealBadge(e.target.value)}
+                  placeholder="SPECIAL DEAL"
+                  className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-white text-xs"
+                />
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-2 border-t border-white/10">
+              <label className="text-zinc-300 font-semibold flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-[#E14D75]" />
+                <span>Feature on Front Screen</span>
+              </label>
+              <input
+                type="checkbox"
+                checked={isFeatured}
+                onChange={(e) => setIsFeatured(e.target.checked)}
+                className="w-4 h-4 accent-[#C2185B] cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-white/10">
+              <label className="text-zinc-300 font-semibold">Published (Live on Storefront)</label>
+              <input
+                type="checkbox"
+                checked={isPublished}
+                onChange={(e) => setIsPublished(e.target.checked)}
+                className="w-4 h-4 accent-[#C2185B] cursor-pointer"
               />
             </div>
           </div>
@@ -354,11 +517,10 @@ export default function EditProductPage() {
           </div>
         </div>
 
-        {/* Submit */}
         <button
           type="submit"
-          disabled={saving}
-          className="w-full py-4 bg-[#C2185B] hover:bg-[#E14D75] text-[#121012] font-bold uppercase tracking-[0.2em] rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 text-xs disabled:opacity-50"
+          disabled={saving || uploading}
+          className="w-full py-4 bg-gradient-to-r from-[#8E1B3B] to-[#C2185B] hover:brightness-110 text-white font-bold uppercase tracking-[0.2em] rounded-xl transition-all shadow-xl flex items-center justify-center gap-2 text-xs disabled:opacity-50"
         >
           {saving ? "Saving Changes to Atelier..." : "Save & Update Product"}
         </button>

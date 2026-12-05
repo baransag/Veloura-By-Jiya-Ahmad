@@ -247,10 +247,239 @@ function saveDb(state: DBState) {
   }
 }
 
+// ── METADATA & PRISMA HELPERS ──────────────────────────────────────────────
+const META_PREFIX = "__veloura_";
+
+export function encodeProductTags(
+  userTags: string[] = [],
+  meta: {
+    universe?: string;
+    subCategory?: string;
+    isDeal?: boolean;
+    dealBadge?: string;
+    sellerId?: string;
+    sellerShopName?: string;
+  } = {}
+): string[] {
+  const clean = userTags
+    .map((t) => (typeof t === "string" ? t.trim() : ""))
+    .filter((t) => t.length > 0 && !t.startsWith(META_PREFIX));
+
+  const encoded = [...clean];
+  if (meta.universe) encoded.push(`${META_PREFIX}universe:${meta.universe}`);
+  if (meta.subCategory) encoded.push(`${META_PREFIX}sub:${meta.subCategory}`);
+  if (meta.isDeal) encoded.push(`${META_PREFIX}deal:1`);
+  if (meta.dealBadge) encoded.push(`${META_PREFIX}badge:${meta.dealBadge}`);
+  if (meta.sellerId) encoded.push(`${META_PREFIX}seller:${meta.sellerId}`);
+  if (meta.sellerShopName) encoded.push(`${META_PREFIX}shop:${meta.sellerShopName}`);
+  return encoded;
+}
+
+export function decodeProductTags(rawTags: string[] = []): {
+  cleanTags: string[];
+  universe?: "JEWELRY" | "BEAUTY_SKIN_HAIR";
+  subCategory?: string;
+  isDeal?: boolean;
+  dealBadge?: string;
+  sellerId?: string;
+  sellerShopName?: string;
+} {
+  const cleanTags: string[] = [];
+  let universe: "JEWELRY" | "BEAUTY_SKIN_HAIR" | undefined;
+  let subCategory: string | undefined;
+  let isDeal: boolean | undefined;
+  let dealBadge: string | undefined;
+  let sellerId: string | undefined;
+  let sellerShopName: string | undefined;
+
+  for (const tag of rawTags || []) {
+    if (typeof tag !== "string") continue;
+    if (tag.startsWith(`${META_PREFIX}universe:`)) {
+      const val = tag.slice(`${META_PREFIX}universe:`.length);
+      if (val === "JEWELRY" || val === "BEAUTY_SKIN_HAIR") universe = val;
+    } else if (tag.startsWith(`${META_PREFIX}sub:`)) {
+      subCategory = tag.slice(`${META_PREFIX}sub:`.length);
+    } else if (tag === `${META_PREFIX}deal:1`) {
+      isDeal = true;
+    } else if (tag.startsWith(`${META_PREFIX}badge:`)) {
+      dealBadge = tag.slice(`${META_PREFIX}badge:`.length);
+    } else if (tag.startsWith(`${META_PREFIX}seller:`)) {
+      sellerId = tag.slice(`${META_PREFIX}seller:`.length);
+    } else if (tag.startsWith(`${META_PREFIX}shop:`)) {
+      sellerShopName = tag.slice(`${META_PREFIX}shop:`.length);
+    } else if (!tag.startsWith(META_PREFIX)) {
+      cleanTags.push(tag);
+    }
+  }
+
+  return { cleanTags, universe, subCategory, isDeal, dealBadge, sellerId, sellerShopName };
+}
+
+export function inferUniverseFromCategory(name = "", slug = ""): "JEWELRY" | "BEAUTY_SKIN_HAIR" {
+  const haystack = `${name} ${slug}`.toLowerCase();
+  const jewelryKeywords = [
+    "jewel",
+    "ring",
+    "choker",
+    "jhumka",
+    "earring",
+    "bangle",
+    "necklace",
+    "pearl",
+    "kundan",
+    "bracelet",
+    "pendant",
+    "anklet",
+    "bridal",
+    "solitaire",
+    "polki",
+    "chandbali",
+    "kara",
+  ];
+  return jewelryKeywords.some((kw) => haystack.includes(kw)) ? "JEWELRY" : "BEAUTY_SKIN_HAIR";
+}
+
+export function isDbConnectionError(err: any): boolean {
+  const code = err?.code || "";
+  const msg = String(err?.message || "").toLowerCase();
+  return (
+    code === "P1001" ||
+    code === "P1002" ||
+    code === "P1003" ||
+    code === "P1008" ||
+    code === "P1017" ||
+    msg.includes("can't reach database server") ||
+    msg.includes("econnrefused") ||
+    msg.includes("etimedout") ||
+    msg.includes("enotfound") ||
+    msg.includes("connection") ||
+    msg.includes("engine is not yet connected")
+  );
+}
+
+export function mapPrismaProduct(p: any): StoreProduct {
+  const decoded = decodeProductTags(p.tags || []);
+  const dbCatName = p.category?.name || "";
+  const dbCatSlug = p.category?.slug || "";
+  const universe = decoded.universe || inferUniverseFromCategory(dbCatName, dbCatSlug);
+  const hasSale = Boolean(p.salePrice && p.salePrice > 0 && p.salePrice < p.price);
+  const isDeal = decoded.isDeal !== undefined ? decoded.isDeal : hasSale;
+
+  return {
+    id: p.id,
+    name: p.name,
+    slug: p.slug,
+    description: p.description || p.name,
+    shortDescription: p.shortDescription || (p.description ? p.description.slice(0, 110) : p.name),
+    price: Number(p.price),
+    salePrice: p.salePrice !== null && p.salePrice !== undefined ? Number(p.salePrice) : null,
+    sku: p.sku || `VEL-${String(p.id).slice(-4)}`,
+    universe,
+    subCategory: decoded.subCategory || dbCatName || (universe === "JEWELRY" ? "Fine Jewellery" : "Silk Skincare"),
+    category: {
+      id: p.category?.id || "cat-default",
+      name: dbCatName || "General",
+      slug: dbCatSlug || "general",
+    },
+    brand: p.brand || "VELOURA",
+    stock: Number(p.stock ?? 0),
+    isPublished: Boolean(p.isPublished),
+    isFeatured: Boolean(p.isFeatured),
+    isDeal,
+    dealBadge: decoded.dealBadge || (isDeal ? "SPECIAL DEAL" : undefined),
+    tags: decoded.cleanTags,
+    images: Array.isArray(p.images)
+      ? p.images.map((img: any) => ({
+          id: img.id,
+          url: img.url,
+          alt: img.alt || p.name,
+          isPrimary: Boolean(img.isPrimary),
+          sortOrder: Number(img.sortOrder ?? 0),
+        }))
+      : [],
+    sellerId: decoded.sellerId,
+    sellerShopName: decoded.sellerShopName,
+    createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt || new Date().toISOString()),
+  };
+}
+
+export function syncStoreCacheProduct(product: StoreProduct) {
+  try {
+    const db = loadDb();
+    const idx = db.products.findIndex((p) => p.id === product.id || p.slug === product.slug);
+    if (idx >= 0) {
+      db.products[idx] = { ...db.products[idx], ...product };
+    } else {
+      db.products.unshift(product);
+    }
+    saveDb(db);
+  } catch {
+    // Non-fatal in serverless
+  }
+}
+
+export function removeStoreCacheProduct(idOrSlug: string) {
+  try {
+    const db = loadDb();
+    const prevLen = db.products.length;
+    db.products = db.products.filter((p) => p.id !== idOrSlug && p.slug !== idOrSlug);
+    if (db.products.length !== prevLen) {
+      saveDb(db);
+    }
+  } catch {
+    // Non-fatal in serverless
+  }
+}
+
 // ── CATEGORIES API ─────────────────────────────────────────────────────────
 export async function getStoreCategories(universe?: string): Promise<StoreCategory[]> {
   const db = loadDb();
-  let list = db.categories.filter((c) => c.isActive);
+  const storeCatsBySlug = new Map(db.categories.map((c) => [c.slug, c]));
+
+  let list: StoreCategory[] = db.categories.filter((c) => c.isActive);
+
+  try {
+    const prismaCats = await prisma.category.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    });
+
+    if (prismaCats && prismaCats.length > 0) {
+      const mergedMap = new Map<string, StoreCategory>();
+
+      for (const c of list) {
+        mergedMap.set(c.slug, c);
+      }
+
+      for (const pc of prismaCats) {
+        const matched = storeCatsBySlug.get(pc.slug);
+        const inferredUniverse =
+          matched?.universe ||
+          (pc.description?.includes("[JEWELRY]")
+            ? "JEWELRY"
+            : pc.description?.includes("[BEAUTY_SKIN_HAIR]")
+            ? "BEAUTY_SKIN_HAIR"
+            : inferUniverseFromCategory(pc.name, pc.slug));
+
+        mergedMap.set(pc.slug, {
+          id: pc.id,
+          name: pc.name,
+          slug: pc.slug,
+          universe: inferredUniverse,
+          description: pc.description?.replace(/\s*\[(JEWELRY|BEAUTY_SKIN_HAIR)\]\s*/g, "").trim() || matched?.description || "",
+          image: pc.image || matched?.image || "",
+          sortOrder: pc.sortOrder,
+          isActive: pc.isActive,
+          createdAt: pc.createdAt.toISOString(),
+        });
+      }
+
+      list = Array.from(mergedMap.values());
+    }
+  } catch {
+    // Fallback to store-db categories
+  }
+
   if (universe && universe !== "ALL" && universe !== "DEALS") {
     list = list.filter((c) => c.universe === universe);
   }
@@ -264,53 +493,132 @@ export async function addStoreCategory(cat: {
   image?: string;
 }): Promise<StoreCategory> {
   const db = loadDb();
-  const slug = cat.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  
-  const existing = db.categories.find((c) => c.slug === slug);
+  const cleanName = cat.name.trim();
+  const slug =
+    cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || `cat-${Date.now()}`;
+
+  const existing = db.categories.find(
+    (c) => c.slug === slug || c.name.toLowerCase() === cleanName.toLowerCase()
+  );
+
+  let savedCat: StoreCategory;
   if (existing) {
-    return existing;
+    savedCat = existing;
+  } else {
+    savedCat = {
+      id: `cat-${Date.now().toString().slice(-6)}`,
+      name: cleanName,
+      slug,
+      universe: cat.universe,
+      description: cat.description?.trim() || "",
+      image: cat.image || "",
+      sortOrder: db.categories.length + 1,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    db.categories.push(savedCat);
+    saveDb(db);
   }
 
-  const newCat: StoreCategory = {
-    id: `cat-${Date.now().toString().slice(-6)}`,
-    name: cat.name.trim(),
-    slug,
-    universe: cat.universe,
-    description: cat.description?.trim() || "",
-    image: cat.image || "",
-    sortOrder: db.categories.length + 1,
-    isActive: true,
-    createdAt: new Date().toISOString(),
-  };
-
-  db.categories.push(newCat);
-  saveDb(db);
-  return newCat;
+  // Also ensure category exists in Prisma PostgreSQL
+  try {
+    const descWithTag = `${savedCat.description || cleanName} [${cat.universe}]`.trim();
+    const prismaCat = await prisma.category.upsert({
+      where: { slug: savedCat.slug },
+      update: { name: savedCat.name, isActive: true },
+      create: {
+        name: savedCat.name,
+        slug: savedCat.slug,
+        description: descWithTag,
+        image: savedCat.image || null,
+        sortOrder: savedCat.sortOrder || 0,
+        isActive: true,
+      },
+    });
+    return {
+      ...savedCat,
+      id: prismaCat.id,
+    };
+  } catch {
+    return savedCat;
+  }
 }
 
 export async function updateStoreCategory(id: string, updates: Partial<StoreCategory>): Promise<StoreCategory | null> {
   const db = loadDb();
   const idx = db.categories.findIndex((c) => c.id === id || c.slug === id);
-  if (idx === -1) return null;
+  let updatedLocal: StoreCategory | null = null;
 
-  db.categories[idx] = {
-    ...db.categories[idx],
-    ...updates,
-    id: db.categories[idx].id,
-  };
-  saveDb(db);
-  return db.categories[idx];
+  if (idx !== -1) {
+    db.categories[idx] = {
+      ...db.categories[idx],
+      ...updates,
+      id: db.categories[idx].id,
+    };
+    saveDb(db);
+    updatedLocal = db.categories[idx];
+  }
+
+  try {
+    const existingPrisma = await prisma.category.findFirst({
+      where: { OR: [{ id }, { slug: id }] },
+    });
+    if (existingPrisma) {
+      const updatedPrisma = await prisma.category.update({
+        where: { id: existingPrisma.id },
+        data: {
+          ...(updates.name && { name: updates.name.trim() }),
+          ...(updates.description !== undefined && { description: updates.description }),
+          ...(updates.image !== undefined && { image: updates.image }),
+          ...(updates.isActive !== undefined && { isActive: updates.isActive }),
+          ...(updates.sortOrder !== undefined && { sortOrder: updates.sortOrder }),
+        },
+      });
+      return {
+        id: updatedPrisma.id,
+        name: updatedPrisma.name,
+        slug: updatedPrisma.slug,
+        universe: updates.universe || inferUniverseFromCategory(updatedPrisma.name, updatedPrisma.slug),
+        description: updatedPrisma.description || "",
+        image: updatedPrisma.image || "",
+        sortOrder: updatedPrisma.sortOrder,
+        isActive: updatedPrisma.isActive,
+        createdAt: updatedPrisma.createdAt.toISOString(),
+      };
+    }
+  } catch {
+    // Ignore if Prisma unavailable
+  }
+
+  return updatedLocal;
 }
 
 export async function deleteStoreCategory(id: string): Promise<boolean> {
   const db = loadDb();
   const initialLen = db.categories.length;
+  const target = db.categories.find((c) => c.id === id || c.slug === id);
   db.categories = db.categories.filter((c) => c.id !== id && c.slug !== id);
-  if (db.categories.length !== initialLen) {
+  let deleted = db.categories.length !== initialLen;
+  if (deleted) {
     saveDb(db);
-    return true;
   }
-  return false;
+
+  try {
+    const existingPrisma = await prisma.category.findFirst({
+      where: { OR: [{ id }, { slug: target?.slug || id }] },
+    });
+    if (existingPrisma) {
+      await prisma.category.delete({ where: { id: existingPrisma.id } });
+      deleted = true;
+    }
+  } catch {
+    // Ignore if Prisma unavailable
+  }
+
+  return deleted;
 }
 
 // ── PRODUCTS API ───────────────────────────────────────────────────────────
@@ -324,13 +632,11 @@ export async function getStoreProducts(filter?: {
   sort?: string;
   limit?: number;
   sellerId?: string | null;
+  includeUnpublished?: boolean;
 }): Promise<StoreProduct[]> {
-  // 1. Try querying Prisma PostgreSQL if available
+  // 1. Query Prisma PostgreSQL as primary source of truth
   try {
-    const where: any = { isPublished: true };
-    if (filter?.deals || filter?.universe === "DEALS") {
-      where.salePrice = { not: null };
-    }
+    const where: any = filter?.includeUnpublished ? {} : { isPublished: true };
     if (filter?.featured) {
       where.isFeatured = true;
     }
@@ -345,81 +651,64 @@ export async function getStoreProducts(filter?: {
         images: { orderBy: { sortOrder: "asc" } },
       },
       orderBy: { createdAt: "desc" },
-      take: filter?.limit || 50,
     });
 
     if (prismaProds && prismaProds.length > 0) {
-      let mapped: StoreProduct[] = prismaProds.map((p) => {
-        const catName = p.category?.name || "";
-        const isJewelry =
-          catName.toLowerCase().includes("jewel") ||
-          catName.toLowerCase().includes("ring") ||
-          catName.toLowerCase().includes("choker") ||
-          catName.toLowerCase().includes("jhumka") ||
-          catName.toLowerCase().includes("earring") ||
-          catName.toLowerCase().includes("bangle");
+      let mapped: StoreProduct[] = prismaProds.map(mapPrismaProduct);
 
-        return {
-          id: p.id,
-          name: p.name,
-          slug: p.slug,
-          description: p.description,
-          shortDescription: p.shortDescription || p.description?.slice(0, 110) || p.name,
-          price: p.price,
-          salePrice: p.salePrice,
-          sku: p.sku || `VEL-${p.id.slice(-4)}`,
-          universe: (isJewelry ? "JEWELRY" : "BEAUTY_SKIN_HAIR") as "JEWELRY" | "BEAUTY_SKIN_HAIR",
-          subCategory: p.category?.name || (isJewelry ? "Fine Jewelry" : "Skincare"),
-          category: {
-            id: p.category?.id || "cat-default",
-            name: p.category?.name || "General",
-            slug: p.category?.slug || "general",
-          },
-          brand: p.brand || "VELOURA",
-          stock: p.stock,
-          isPublished: p.isPublished,
-          isFeatured: p.isFeatured,
-          isDeal: Boolean(p.salePrice && p.salePrice < p.price),
-          dealBadge: p.salePrice && p.salePrice < p.price ? "SPECIAL DEAL" : undefined,
-          tags: p.tags || [],
-          images: p.images.map((img) => ({
-            id: img.id,
-            url: img.url,
-            alt: img.alt || p.name,
-            isPrimary: img.isPrimary,
-            sortOrder: img.sortOrder,
-          })),
-          createdAt: p.createdAt.toISOString(),
-        };
-      });
-
-      if (filter?.universe && filter.universe !== "ALL" && filter.universe !== "DEALS") {
+      if (filter?.deals || filter?.universe === "DEALS") {
+        mapped = mapped.filter(
+          (p) => p.isDeal || (p.salePrice && p.salePrice > 0 && p.salePrice < p.price)
+        );
+      } else if (filter?.universe && filter.universe !== "ALL") {
         mapped = mapped.filter((p) => p.universe === filter.universe);
       }
+
       if (filter?.subCategory && !filter.subCategory.startsWith("All")) {
-        mapped = mapped.filter((p) => p.subCategory === filter.subCategory);
+        mapped = mapped.filter(
+          (p) =>
+            p.subCategory === filter.subCategory ||
+            p.category?.name === filter.subCategory
+        );
       }
+
+      if (filter?.sellerId) {
+        mapped = mapped.filter((p) => p.sellerId === filter.sellerId);
+      }
+
       if (filter?.search) {
         const q = filter.search.toLowerCase();
         mapped = mapped.filter(
           (p) =>
             p.name.toLowerCase().includes(q) ||
             p.description.toLowerCase().includes(q) ||
+            (p.subCategory && p.subCategory.toLowerCase().includes(q)) ||
+            (p.category?.name && p.category.name.toLowerCase().includes(q)) ||
             p.tags.some((t) => t.toLowerCase().includes(q))
         );
       }
 
-      if (mapped.length > 0) {
-        return mapped;
+      if (filter?.sort === "price-asc") {
+        mapped.sort((a, b) => (a.salePrice || a.price) - (b.salePrice || b.price));
+      } else if (filter?.sort === "price-desc") {
+        mapped.sort((a, b) => (b.salePrice || b.price) - (a.salePrice || a.price));
+      } else {
+        mapped.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       }
+
+      if (filter?.limit) {
+        mapped = mapped.slice(0, filter.limit);
+      }
+
+      return mapped;
     }
   } catch (dbErr) {
-    // Continue smoothly to fallback
+    console.warn("Prisma getStoreProducts fallback:", dbErr);
   }
 
-  // 2. High-performance fallback from JSON / Memory DB
+  // 2. Fallback from JSON / Memory DB (when DB is empty or unreachable)
   const db = loadDb();
-  let list = db.products.filter((p) => p.isPublished);
+  let list = filter?.includeUnpublished ? [...db.products] : db.products.filter((p) => p.isPublished);
 
   // Deals tab / filter: show products marked as deal OR having a sale price
   if (filter?.deals || filter?.universe === "DEALS") {
@@ -435,7 +724,7 @@ export async function getStoreProducts(filter?: {
 
   // SubCategory filter
   if (filter?.subCategory && !filter.subCategory.startsWith("All")) {
-    list = list.filter((p) => p.subCategory === filter.subCategory);
+    list = list.filter((p) => p.subCategory === filter.subCategory || p.category?.name === filter.subCategory);
   }
 
   if (filter?.featured) {
@@ -459,9 +748,9 @@ export async function getStoreProducts(filter?: {
   }
 
   if (filter?.sort === "price-asc") {
-    list.sort((a, b) => a.price - b.price);
+    list.sort((a, b) => (a.salePrice || a.price) - (b.salePrice || b.price));
   } else if (filter?.sort === "price-desc") {
-    list.sort((a, b) => b.price - a.price);
+    list.sort((a, b) => (b.salePrice || b.price) - (a.salePrice || a.price));
   } else {
     // Newest first
     list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -475,10 +764,7 @@ export async function getStoreProducts(filter?: {
 }
 
 export async function getStoreProductBySlugOrId(identifier: string): Promise<StoreProduct | null> {
-  const db = loadDb();
-  const memoryProd = db.products.find((p) => p.slug === identifier || p.id === identifier);
-  if (memoryProd) return memoryProd;
-
+  // 1. Check Prisma PostgreSQL first so updates are always fresh
   try {
     const p = await prisma.product.findFirst({
       where: {
@@ -491,51 +777,15 @@ export async function getStoreProductBySlugOrId(identifier: string): Promise<Sto
     });
 
     if (p) {
-      const catName = p.category?.name || "";
-      const isJewelry =
-        catName.toLowerCase().includes("jewel") ||
-        catName.toLowerCase().includes("ring") ||
-        catName.toLowerCase().includes("choker") ||
-        catName.toLowerCase().includes("jhumka");
-
-      return {
-        id: p.id,
-        name: p.name,
-        slug: p.slug,
-        description: p.description,
-        shortDescription: p.shortDescription || p.description?.slice(0, 110) || p.name,
-        price: p.price,
-        salePrice: p.salePrice,
-        sku: p.sku || `VEL-${p.id.slice(-4)}`,
-        universe: (isJewelry ? "JEWELRY" : "BEAUTY_SKIN_HAIR") as "JEWELRY" | "BEAUTY_SKIN_HAIR",
-        subCategory: p.category?.name || (isJewelry ? "Fine Jewelry" : "Skincare"),
-        category: {
-          id: p.category?.id || "cat-default",
-          name: p.category?.name || "General",
-          slug: p.category?.slug || "general",
-        },
-        brand: p.brand || "VELOURA",
-        stock: p.stock,
-        isPublished: p.isPublished,
-        isFeatured: p.isFeatured,
-        isDeal: Boolean(p.salePrice && p.salePrice < p.price),
-        dealBadge: p.salePrice && p.salePrice < p.price ? "SPECIAL DEAL" : undefined,
-        tags: p.tags || [],
-        images: p.images.map((img) => ({
-          id: img.id,
-          url: img.url,
-          alt: img.alt || p.name,
-          isPrimary: img.isPrimary,
-          sortOrder: img.sortOrder,
-        })),
-        createdAt: p.createdAt.toISOString(),
-      };
+      return mapPrismaProduct(p);
     }
-  } catch (err) {
-    // ignore
+  } catch {
+    // Continue to fallback
   }
 
-  return null;
+  // 2. Fallback to store-db.json
+  const db = loadDb();
+  return db.products.find((p) => p.slug === identifier || p.id === identifier) || null;
 }
 
 export async function upsertStoreProduct(productData: Partial<StoreProduct>): Promise<StoreProduct> {

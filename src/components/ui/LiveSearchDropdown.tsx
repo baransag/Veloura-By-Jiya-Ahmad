@@ -114,11 +114,10 @@ export function LiveSearchDropdown() {
                       className="flex items-center gap-3 p-3 hover:bg-[#FFF0F3] transition-colors group"
                     >
                       <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#FFF0F3] border border-[#FCE7EC] flex-shrink-0 relative">
-                        <Image
+                        <img
                           src={image}
                           alt={product.name}
-                          fill
-                          className="object-cover group-hover:scale-105 transition-transform"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
                       </div>
                       <div className="flex-1 min-w-0">

@@ -33,6 +33,7 @@ export default function NewProductPage() {
   const [isDeal, setIsDeal] = useState(false);
   const [salePrice, setSalePrice] = useState("");
   const [dealBadge, setDealBadge] = useState("SPECIAL DEAL");
+  const [isFeatured, setIsFeatured] = useState(true);
 
   // Inventory & Story
   const [stock, setStock] = useState("15");
@@ -52,15 +53,38 @@ export default function NewProductPage() {
   const [successMsg, setSuccessMsg] = useState("");
 
   useEffect(() => {
-    fetch(`/api/admin/categories?universe=${universe}`)
-      .then((res) => res.json())
-      .then((data) => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const u = sp.get("universe");
+      const c = sp.get("categoryName");
+      if (u === "JEWELRY" || u === "BEAUTY_SKIN_HAIR") {
+        setUniverse(u);
+      }
+      if (c) {
+        setSelectedCategory(c);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const loadCategories = async () => {
+      try {
+        let res = await fetch(`/api/admin/categories?universe=${universe}`);
+        if (!res.ok) {
+          res = await fetch(`/api/store/categories?universe=${universe}`);
+        }
+        const data = await res.json();
         if (data.categories && data.categories.length > 0) {
           setCategories(data.categories);
-          setSelectedCategory(data.categories[0].name);
+          setSelectedCategory((prev) =>
+            data.categories.some((c: any) => c.name === prev) ? prev : data.categories[0].name
+          );
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Ignore
+      }
+    };
+    loadCategories();
   }, [universe]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -172,6 +196,7 @@ export default function NewProductPage() {
           tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
           images,
           isPublished: true,
+          isFeatured,
         }),
       });
 
@@ -482,6 +507,19 @@ export default function NewProductPage() {
                 />
               </div>
             )}
+
+            <div className="flex items-center justify-between pt-2 border-t border-white/10">
+              <label className="text-zinc-300 font-semibold text-[11px] flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-[#E14D75]" />
+                <span>Feature on Front Screen (Flash / Featured Showcase)</span>
+              </label>
+              <input
+                type="checkbox"
+                checked={isFeatured}
+                onChange={(e) => setIsFeatured(e.target.checked)}
+                className="w-4 h-4 accent-[#C2185B] cursor-pointer"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { getStoreProducts } from "@/lib/store-data";
 
 export const dynamic = "force-dynamic";
 
@@ -12,25 +12,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ products: [] });
     }
 
-    const products = await prisma.product.findMany({
-      where: {
-        isPublished: true,
-        OR: [
-          { name: { contains: q, mode: "insensitive" } },
-          { description: { contains: q, mode: "insensitive" } },
-          { tags: { hasSome: [q] } },
-          { category: { name: { contains: q, mode: "insensitive" } } },
-        ],
-      },
-      take: 6,
-      orderBy: { createdAt: "desc" },
-      include: {
-        category: true,
-        images: {
-          orderBy: { sortOrder: "asc" },
-          take: 1,
-        },
-      },
+    const products = await getStoreProducts({
+      search: q,
+      limit: 6,
     });
 
     return NextResponse.json({ products });

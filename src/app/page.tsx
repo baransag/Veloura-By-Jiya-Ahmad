@@ -22,19 +22,25 @@ import {
 import { getBaseWhatsAppUrl, OFFICIAL_WHATSAPP_NUMBER } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function HomePage() {
-  const [dbJewelry = [], dbBeauty = [], dbFlash = []] = await Promise.all([
+  const [dbJewelry = [], dbBeauty = [], dbDeals = [], dbFeatured = []] = await Promise.all([
     getStoreProducts({ universe: "JEWELRY", limit: 8 }).catch(() => []),
     getStoreProducts({ universe: "BEAUTY_SKIN_HAIR", limit: 8 }).catch(() => []),
+    getStoreProducts({ deals: true, limit: 8 }).catch(() => []),
     getStoreProducts({ featured: true, limit: 8 }).catch(() => []),
   ]);
+
+  const combinedFlash = Array.from(
+    new Map([...dbDeals, ...dbFeatured].map((item) => [item.id, item])).values()
+  ).slice(0, 8);
 
   const jewelryProducts = dbJewelry.length > 0 ? dbJewelry : DEFAULT_JEWELRY_SHOWCASE;
   const beautyProducts = dbBeauty.length > 0 ? dbBeauty : DEFAULT_BEAUTY_SHOWCASE;
   const flashProducts =
-    dbFlash.length > 0
-      ? dbFlash
+    combinedFlash.length > 0
+      ? combinedFlash
       : [
           DEFAULT_JEWELRY_SHOWCASE[0],
           DEFAULT_BEAUTY_SHOWCASE[0],

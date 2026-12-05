@@ -183,7 +183,7 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
             </span>
             <div className="inline-flex rounded-xl bg-white border border-[#F8D5DE] p-0.5 shadow-2xs">
               <Link
-                href={`/shop?universe=${activeUniverse}${subCategory ? `&subCategory=${encodeURIComponent(subCategory)}` : ""}sort=newest`}
+                href={`/shop?universe=${activeUniverse}${category ? `&category=${encodeURIComponent(category)}` : ""}${subCategory ? `&subCategory=${encodeURIComponent(subCategory)}` : ""}${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}&sort=newest`}
                 className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
                   sort === "newest" ? "bg-[#FFF0F4] text-[#C2185B] font-bold" : "text-[#8E1B3B]/70 hover:text-[#8E1B3B]"
                 }`}
@@ -191,7 +191,7 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
                 Newest
               </Link>
               <Link
-                href={`/shop?universe=${activeUniverse}${subCategory ? `&subCategory=${encodeURIComponent(subCategory)}` : ""}sort=price-asc`}
+                href={`/shop?universe=${activeUniverse}${category ? `&category=${encodeURIComponent(category)}` : ""}${subCategory ? `&subCategory=${encodeURIComponent(subCategory)}` : ""}${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}&sort=price-asc`}
                 className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
                   sort === "price-asc" ? "bg-[#FFF0F4] text-[#C2185B] font-bold" : "text-[#8E1B3B]/70 hover:text-[#8E1B3B]"
                 }`}
@@ -199,7 +199,7 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
                 Price: Low to High
               </Link>
               <Link
-                href={`/shop?universe=${activeUniverse}${subCategory ? `&subCategory=${encodeURIComponent(subCategory)}` : ""}sort=price-desc`}
+                href={`/shop?universe=${activeUniverse}${category ? `&category=${encodeURIComponent(category)}` : ""}${subCategory ? `&subCategory=${encodeURIComponent(subCategory)}` : ""}${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}&sort=price-desc`}
                 className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
                   sort === "price-desc" ? "bg-[#FFF0F4] text-[#C2185B] font-bold" : "text-[#8E1B3B]/70 hover:text-[#8E1B3B]"
                 }`}
